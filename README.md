@@ -1,36 +1,189 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Beenance - Sistema de Fluxo de Caixa
 
-## Getting Started
+Um sistema completo de controle de fluxo de caixa desenvolvido com Next.js, Firebase e Tailwind CSS.
 
-First, run the development server:
+## 🚀 Tecnologias
 
+- **Frontend**: Next.js 15 com TypeScript
+- **Backend**: Firebase (Firestore + Auth)
+- **Estilização**: Tailwind CSS
+- **Gráficos**: Chart.js + React Chart.js 2
+- **Formulários**: React Hook Form
+- **Notificações**: React Hot Toast
+- **Ícones**: Lucide React
+- **Deploy**: Vercel
+
+## 📋 Funcionalidades
+
+### ✅ Implementadas
+- **Autenticação**: Login e registro com Firebase Auth
+- **Dashboard**: Visão geral com gráficos e resumos financeiros
+- **Lançamentos**: Formulário para adicionar entradas e saídas
+- **Navegação**: Layout responsivo com sidebar
+- **Validação**: Formulários com validação completa
+- **Feedback**: Toasts para ações do usuário
+
+### 🔄 Em Desenvolvimento
+- **Lançamentos**: Lista completa com filtros e busca
+- **Categorias**: CRUD completo de categorias
+- **Relatórios**: Exportação CSV/PDF e gráficos avançados
+- **Perfil**: Alteração de senha e preferências
+- **Dark Mode**: Tema escuro
+- **Firestore Rules**: Regras de segurança
+
+## 🛠️ Instalação e Configuração
+
+### Pré-requisitos
+- Node.js 18+ 
+- NPM ou Yarn
+- Conta no Firebase
+
+### 1. Clone e instale dependências
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+# Navegar para o diretório do projeto
+cd beenance
+
+# Instalar dependências
+npm install
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+### 2. Configurar Firebase
+1. Crie um projeto no [Firebase Console](https://console.firebase.google.com)
+2. Ative Authentication (Email/Password)
+3. Crie um banco Firestore
+4. Copie as credenciais do projeto
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### 3. Configurar variáveis de ambiente
+Renomeie `.env.local` e configure:
+```env
+NEXT_PUBLIC_FIREBASE_API_KEY=sua_api_key
+NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=seu_projeto.firebaseapp.com
+NEXT_PUBLIC_FIREBASE_PROJECT_ID=seu_projeto_id
+NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=seu_projeto.appspot.com
+NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=seu_sender_id
+NEXT_PUBLIC_FIREBASE_APP_ID=seu_app_id
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+### 4. Executar o projeto
+```bash
+# Desenvolvimento
+npm run dev
 
-## Learn More
+# Build para produção
+npm run build
 
-To learn more about Next.js, take a look at the following resources:
+# Executar build
+npm start
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## 📁 Estrutura do Projeto
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+```
+src/
+├── app/                    # App Router do Next.js
+│   ├── page.tsx           # Página de login
+│   └── dashboard/         # Páginas do dashboard
+├── components/            # Componentes reutilizáveis
+├── contexts/             # Context API (Auth)
+├── lib/                  # Configurações (Firebase)
+├── types/                # Tipos TypeScript
+└── utils/                # Utilitários
+```
 
-## Deploy on Vercel
+## 🔥 Firebase - Estrutura do Firestore
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+```
+users/{userId}/
+├── lancamentos/          # Lançamentos financeiros
+│   ├── id: string
+│   ├── tipo: 'entrada' | 'saida'
+│   ├── valor: number
+│   ├── categoria: string
+│   ├── dataCompetencia: Timestamp
+│   ├── dataVencimento: Timestamp
+│   ├── descricao: string
+│   ├── status: 'pendente' | 'pago' | 'vencido'
+│   └── timestamps
+└── categorias/           # Categorias personalizadas
+    ├── id: string
+    ├── nome: string
+    ├── cor: string
+    ├── tipo: 'entrada' | 'saida' | 'ambos'
+    └── timestamps
+```
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## 🎯 Como Usar
+
+1. **Primeiro acesso**: Crie uma conta na tela inicial
+2. **Dashboard**: Visualize resumo financeiro e gráficos
+3. **Novo Lançamento**: Adicione entradas e saídas
+4. **Lançamentos**: Gerencie todos os lançamentos
+5. **Categorias**: Organize por categorias
+6. **Relatórios**: Exporte dados e visualize análises
+7. **Perfil**: Configure preferências e segurança
+
+## 🚀 Deploy
+
+### Vercel (Recomendado)
+```bash
+# Instalar Vercel CLI
+npm i -g vercel
+
+# Deploy
+vercel
+
+# Configurar variáveis de ambiente no dashboard da Vercel
+```
+
+### Firebase Hosting
+```bash
+# Instalar Firebase CLI
+npm i -g firebase-tools
+
+# Build do projeto
+npm run build
+
+# Deploy
+firebase deploy
+```
+
+## 🔐 Segurança
+
+- Autenticação Firebase Auth
+- Regras Firestore por usuário
+- Validação client e server-side
+- Variáveis de ambiente protegidas
+
+## 📱 Responsividade
+
+- Design mobile-first
+- Sidebar responsiva
+- Cards adaptáveis
+- Gráficos responsivos
+
+## 🎨 Customização
+
+- Tailwind CSS para estilização
+- Componentes modulares
+- Tema claro/escuro (em desenvolvimento)
+- Cores e ícones customizáveis
+
+## 🤝 Contribuição
+
+1. Fork o projeto
+2. Crie uma branch para sua feature
+3. Commit suas mudanças
+4. Push para a branch
+5. Abra um Pull Request
+
+## 📄 Licença
+
+Este projeto está sob a licença MIT. Veja o arquivo [LICENSE](LICENSE) para detalhes.
+
+## 📞 Suporte
+
+Para dúvidas ou suporte, abra uma issue no GitHub.
+
+---
+
+**Desenvolvido com ❤️ para controle financeiro eficiente**

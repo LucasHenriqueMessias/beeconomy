@@ -1,0 +1,63 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+  
+    // Funções auxiliares para Role-Based Access Control
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Busca o papel de sistema do usuário global
+    function getPapelSistema() {
+      let doc = get(/databases/$(database)/documents/users/$(request.auth.uid));
+      return doc != null ? doc.data.papelSistema : "CLIENTE";
+    }
+
+    function isSuperAdminOrDiretor() {
+      let papel = getPapelSistema();
+      return papel == 'SUPER_ADMIN' || papel == 'DIRETOR';
+    }
+
+    // Verifica se o usuário tem permissão dentro de um workspace específico
+    function getWorkspaceRole(workspaceId) {
+      // Retorna a role (OWNER, ADMIN, OPERADOR, VIEWER) se o usuario estiver na colecao workspace_users
+      // Na prática o ID do workspace_user pode ser um hash, então a approach comum é buscar a collection 
+      // O Firestore rules tem limite de buscas, entao o optimal design é o userId compor o nome do documento.
+      // Ex: workspace_users/workspaceId_userId
+      let doc = get(/databases/$(database)/documents/workspace_users/$(workspaceId + '_' + request.auth.uid));
+      return doc != null ? doc.data.roleWorkspace : null;
+    }
+
+    function isUserInWorkspace(workspaceId) {
+      return getWorkspaceRole(workspaceId) != null;
+    }
+
+    function canWriteInWorkspace(workspaceId) {
+      let role = getWorkspaceRole(workspaceId);
+      return role == 'OWNER' || role == 'ADMIN' || role == 'OPERADOR';
+    }
+
+    // Regra Global Administrativa
+    match /users/{userId} {
+      allow read: if isAuthenticated() && (request.auth.uid == userId || isSuperAdminOrDiretor());
+      allow write: if isAuthenticated() && isSuperAdminOrDiretor();
+    }
+    
+    match /workspaces/{workspaceId} {
+      allow read: if isAuthenticated() && (isSuperAdminOrDiretor() || isUserInWorkspace(workspaceId));
+      allow write: if isAuthenticated() && isSuperAdminOrDiretor();
+    }
+
+    match /workspace_users/{wuId} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated() && (isSuperAdminOrDiretor() || getWorkspaceRole(request.resource.data.workspaceId) == 'OWNER');
+    }
+
+    // Regras Genéricas para coleções dentro dos Workspaces
+    match /workspaces/{workspaceId}/{col=**} {
+      // Qualquer coleção transacional: lancamentos, categorias, centrosCusto, formasPagamento
+      allow read: if isAuthenticated() && (isSuperAdminOrDiretor() || isUserInWorkspace(workspaceId));
+      allow write: if isAuthenticated() && (isSuperAdminOrDiretor() || canWriteInWorkspace(workspaceId));
+    }
+  }
+}
