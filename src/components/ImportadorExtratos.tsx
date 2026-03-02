@@ -4,9 +4,9 @@ import React, { useState, useEffect } from 'react';
 import Papa from 'papaparse';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
 import { useAuth } from '@/contexts/AuthContext';
-import { collection, query, where, getDocs, writeBatch, doc } from 'firebase/firestore';
+import { collection, query, getDocs, writeBatch, doc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
-import { Upload, CheckCircle, AlertCircle, XCircle, FileSpreadsheet, Bot } from 'lucide-react';
+import { Upload, CheckCircle, AlertCircle, FileSpreadsheet, Bot } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import { ExtratoLancamento, Categoria, CentroCusto, Lancamento } from '@/types';
 
@@ -38,18 +38,18 @@ export default function ImportadorExtratos() {
         const fetchDependencies = async () => {
             try {
                 // Categorias
-                const qCat = query(collection(db, 'categorias'), where('workspaceId', '==', activeWorkspace.id));
+                const qCat = query(collection(db, 'workspaces', activeWorkspace.id, 'categorias'));
                 const sCat = await getDocs(qCat);
                 setCategorias(sCat.docs.map(d => ({ id: d.id, ...d.data() } as Categoria)));
 
                 // Centro Custos
-                const qCC = query(collection(db, 'centrosCusto'), where('workspaceId', '==', activeWorkspace.id));
+                const qCC = query(collection(db, 'workspaces', activeWorkspace.id, 'centrosCusto'));
                 const sCC = await getDocs(qCC);
                 setCentrosCusto(sCC.docs.map(d => ({ id: d.id, ...d.data() } as CentroCusto)));
 
                 // Histórico (Para ML de autocompletar) Limitado aos ultimos ~1000 p n pesar, mas suficiente pra match
                 // Em cenário real, poderia buscar sob demanda ou usar server.
-                const qHist = query(collection(db, 'lancamentos'), where('workspaceId', '==', activeWorkspace.id));
+                const qHist = query(collection(db, 'workspaces', activeWorkspace.id, 'lancamentos'));
                 const sHist = await getDocs(qHist);
                 setHistoricoLancamentos(sHist.docs.map(d => ({ id: d.id, ...d.data() } as Lancamento)));
 
@@ -115,7 +115,7 @@ export default function ImportadorExtratos() {
                         centroCustoId: ccSugerida,
                         jaImportado: jaFoiImportado,
                         sugestaoAplicada: teveSugestao,
-                        valido: !!catSugerida || jaFoiImportado // Ja começa válido se a IA descobriu a cat ou se ja foi pulado.
+                        valido: (Boolean(catSugerida) && Boolean(ccSugerida)) || jaFoiImportado
                     });
                 }
 
@@ -134,25 +134,14 @@ export default function ImportadorExtratos() {
         setLinhasExtraidas(prev => prev.map(linha => {
             if (linha.id === id) {
                 const updated = { ...linha, [field]: value };
-                // Validador simples: precisa de categoria para estar apto a importar se nao for 'ignorar'
-                if (field === 'categoriaId') {
-                    updated.valido = !!value;
+                if (field === 'categoriaId' || field === 'centroCustoId') {
+                    updated.valido = updated.jaImportado || (Boolean(updated.categoriaId) && Boolean(updated.centroCustoId));
                 }
                 return updated;
             }
             return linha;
         }));
     };
-
-    const alternarIgnorar = (id: string) => {
-        setLinhasExtraidas(prev => prev.map(linha => {
-            if (linha.id === id) {
-                const novoStatus = linha.status === 'ignorado' ? 'pago' : 'ignorado';
-                return { ...linha, status: novoStatus, valido: novoStatus === 'ignorado' ? true : !!linha.categoriaId };
-            }
-            return linha;
-        }));
-    }
 
     const parseDataBRParaDateLocal = (dataStr: string) => {
         const [dia, mes, ano] = dataStr.split('/');
@@ -163,8 +152,7 @@ export default function ImportadorExtratos() {
     const salvarLote = async () => {
         if (!activeWorkspace || !user) return;
 
-        // Filtro os que Não Foram Importados ainda, que o status não seja Ignorado, e que sejam Validos (possuem Categoria).
-        const linhasParaSalvar = linhasExtraidas.filter(l => !l.jaImportado && l.status !== 'ignorado' && l.valido);
+        const linhasParaSalvar = linhasExtraidas.filter(l => !l.jaImportado && l.valido);
 
         if (linhasParaSalvar.length === 0) {
             toast('Nenhuma linha nova para importar.', { icon: '👏' });
@@ -176,7 +164,7 @@ export default function ImportadorExtratos() {
             const batch = writeBatch(db);
 
             linhasParaSalvar.forEach(linha => {
-                const novoDocRef = doc(collection(db, 'lancamentos'));
+                const novoDocRef = doc(collection(db, 'workspaces', activeWorkspace.id, 'lancamentos'));
 
                 // Dados brutos
                 const lancamentoFirestore = {
@@ -217,7 +205,8 @@ export default function ImportadorExtratos() {
 
     };
 
-    const podeGerarBatch = !loadingBatch && linhasExtraidas.length > 0 && linhasExtraidas.some(l => !l.jaImportado && l.status !== 'ignorado' && !l.valido) === false; // Só libera Batch se tds as n-ignoradas tiverem Cat.
+    const linhasNovas = linhasExtraidas.filter(l => !l.jaImportado);
+    const podeGerarBatch = !loadingBatch && linhasNovas.length > 0 && linhasNovas.every(l => l.valido);
 
 
     if (activeRole !== 'OWNER' && activeRole !== 'ADMIN' && activeRole !== 'OPERADOR') {
@@ -269,7 +258,7 @@ export default function ImportadorExtratos() {
                         <div className="flex space-x-6 text-sm">
                             <div className="text-navy-300"><span className="text-white font-bold">{linhasExtraidas.filter(l => l.jaImportado).length}</span> Duplicados Encontrados</div>
                             <div className="text-green-400"><Bot className="inline w-4 h-4 mr-1" /> <span className="font-bold">{linhasExtraidas.filter(l => l.sugestaoAplicada).length}</span> Auto-Preenchidos (IA)</div>
-                            <div className="text-red-400"><span className="font-bold">{linhasExtraidas.filter(l => !l.jaImportado && l.status !== 'ignorado' && !l.valido).length}</span> Aguardando sua Classificação</div>
+                            <div className="text-red-400"><span className="font-bold">{linhasExtraidas.filter(l => !l.jaImportado && !l.valido).length}</span> Pendentes (Categoria + Centro de Custo)</div>
                         </div>
 
                         <div className="flex space-x-3">
@@ -299,18 +288,16 @@ export default function ImportadorExtratos() {
                                     <th className="p-3 text-navy-400 font-medium whitespace-nowrap">Valor (R$)</th>
                                     <th className="p-3 text-navy-400 font-medium w-1/3">Descrição (Extrato Original)</th>
                                     <th className="p-3 text-navy-400 font-medium w-48">Categoria (Requerido)</th>
-                                    <th className="p-3 text-navy-400 font-medium w-48">Centro Custo</th>
-                                    <th className="p-3 text-navy-400 font-medium">Ação</th>
+                                    <th className="p-3 text-navy-400 font-medium w-48">Centro Custo (Requerido)</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-navy-700">
                                 {linhasExtraidas.map(linha => (
-                                    <tr key={linha.id} className={`${linha.jaImportado ? 'bg-navy-900/40 opacity-50' : linha.status === 'ignorado' ? 'bg-red-900/10 opacity-70' : 'hover:bg-navy-750'}`}>
-                                        <td className="p-3 text-center" title={linha.jaImportado ? "Já Importado Anteriormente" : linha.status === 'ignorado' ? "Marcado para Ignorar" : linha.valido ? "Validado (Pronto)" : "Falta Categoria"}>
+                                    <tr key={linha.id} className={`${linha.jaImportado ? 'bg-navy-900/40 opacity-50' : 'hover:bg-navy-750'}`}>
+                                        <td className="p-3 text-center" title={linha.jaImportado ? "Já Importado Anteriormente" : linha.valido ? "Validado (Pronto)" : "Falta Categoria e Centro de Custo"}>
                                             {linha.jaImportado ? <CheckCircle className="w-5 h-5 mx-auto text-navy-500" /> :
-                                                linha.status === 'ignorado' ? <XCircle className="w-5 h-5 mx-auto text-red-500" /> :
-                                                    linha.valido ? <CheckCircle className="w-5 h-5 mx-auto text-green-500" /> :
-                                                        <AlertCircle className="w-5 h-5 mx-auto text-yellow-500 animate-pulse" />
+                                                linha.valido ? <CheckCircle className="w-5 h-5 mx-auto text-green-500" /> :
+                                                    <AlertCircle className="w-5 h-5 mx-auto text-yellow-500 animate-pulse" />
                                             }
                                         </td>
                                         <td className="p-3 text-navy-200">{linha.dataStr}</td>
@@ -327,12 +314,12 @@ export default function ImportadorExtratos() {
                                             <select
                                                 value={linha.categoriaId || ''}
                                                 onChange={e => handleUpdateLine(linha.id, 'categoriaId', e.target.value)}
-                                                disabled={linha.jaImportado || linha.status === 'ignorado'}
-                                                className={`w-full bg-navy-900/70 border ${!linha.valido && linha.status !== 'ignorado' && !linha.jaImportado ? 'border-yellow-500 ring-1 ring-yellow-500' : linha.sugestaoAplicada ? 'border-primary-500' : 'border-navy-600'} rounded p-1.5 text-white`}
+                                                disabled={linha.jaImportado}
+                                                className={`w-full bg-navy-900/70 border ${!linha.jaImportado && linha.valido ? 'border-green-500 ring-1 ring-green-500' : !linha.jaImportado ? 'border-red-500 ring-1 ring-red-500' : linha.sugestaoAplicada ? 'border-primary-500' : 'border-navy-600'} rounded p-1.5 text-white`}
                                             >
                                                 <option value="" className="bg-navy-800 text-white">Selecione...</option>
-                                                {categorias.map(c => (
-                                                    <option key={c.id} value={c.id} className="bg-navy-800 text-white">{c.tipo === linha.tipo || c.tipo === 'ambos' ? '' : '(X) '}{c.nome}</option>
+                                                {categorias.filter(c => c.tipo === linha.tipo || c.tipo === 'ambos').map(c => (
+                                                    <option key={c.id} value={c.id} className="bg-navy-800 text-white">{c.nome}</option>
                                                 ))}
                                             </select>
                                         </td>
@@ -340,25 +327,14 @@ export default function ImportadorExtratos() {
                                             <select
                                                 value={linha.centroCustoId || ''}
                                                 onChange={e => handleUpdateLine(linha.id, 'centroCustoId', e.target.value)}
-                                                disabled={linha.jaImportado || linha.status === 'ignorado'}
-                                                className="w-full bg-navy-900/70 border border-navy-600 rounded p-1.5 text-white"
+                                                disabled={linha.jaImportado}
+                                                className={`w-full bg-navy-900/70 border ${!linha.jaImportado && linha.valido ? 'border-green-500 ring-1 ring-green-500' : !linha.jaImportado ? 'border-red-500 ring-1 ring-red-500' : 'border-navy-600'} rounded p-1.5 text-white`}
                                             >
-                                                <option value="" className="bg-navy-800 text-white">Nenhum</option>
+                                                <option value="" className="bg-navy-800 text-white">Selecione...</option>
                                                 {centrosCusto.map(c => (
                                                     <option key={c.id} value={c.id} className="bg-navy-800 text-white">{c.nome}</option>
                                                 ))}
                                             </select>
-                                        </td>
-                                        <td className="p-3 text-center">
-                                            {!linha.jaImportado && (
-                                                <button
-                                                    onClick={() => alternarIgnorar(linha.id)}
-                                                    className={`text-xs px-2 py-1 rounded border transition ${linha.status === 'ignorado' ? 'border-navy-500 text-navy-400 hover:text-white' : 'border-red-500/50 text-red-400 hover:bg-red-500/20'}`}
-                                                >
-                                                    {linha.status === 'ignorado' ? 'Reativar' : 'Ignorar Linha'}
-                                                </button>
-                                            )}
-                                            {linha.jaImportado && <span className="text-xs text-navy-500 italic block mt-1">Já na Base</span>}
                                         </td>
                                     </tr>
                                 ))}
