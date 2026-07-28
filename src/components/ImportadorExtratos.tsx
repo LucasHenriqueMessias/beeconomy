@@ -10,12 +10,60 @@ import { Upload, CheckCircle, AlertCircle, FileSpreadsheet, Bot } from 'lucide-r
 import { toast } from 'react-hot-toast';
 import { ExtratoLancamento, Categoria, CentroCusto, Lancamento } from '@/types';
 
-interface CsvRow {
-    Data: string;
-    Valor: string;
-    Identificador: string;
-    'Descrição': string;
-}
+type CsvRow = Record<string, string | undefined>;
+
+const normalizeHeader = (value: string) =>
+    value
+        .replace(/^\uFEFF/, '')
+        .trim()
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+
+const getCsvField = (row: CsvRow, aliases: string[]) => {
+    const aliasSet = new Set(aliases.map(normalizeHeader));
+
+    for (const [key, rawValue] of Object.entries(row)) {
+        if (aliasSet.has(normalizeHeader(key))) {
+            return (rawValue || '').trim();
+        }
+    }
+
+    return '';
+};
+
+const getCsvFieldByIndex = (row: CsvRow, index: number) => {
+    const entries = Object.entries(row).filter(([key]) => key !== '__parsed_extra');
+    const value = entries[index]?.[1];
+    return (value || '').trim();
+};
+
+const parseValor = (value: string) => {
+    if (!value) return NaN;
+
+    // Aceita formatos: 1234.56, 1.234,56, -31,95, R$ 1.234,56 e variantes com espaços.
+    const raw = value
+        .replace(/\s/g, '')
+        .replace(/[R$r$]/g, '')
+        .replace(/[^0-9,.-]/g, '');
+
+    const hasComma = raw.includes(',');
+    const hasDot = raw.includes('.');
+
+    let normalized = raw;
+    if (hasComma && hasDot) {
+        // O último separador costuma ser o decimal.
+        if (raw.lastIndexOf(',') > raw.lastIndexOf('.')) {
+            normalized = raw.replace(/\./g, '').replace(',', '.');
+        } else {
+            normalized = raw.replace(/,/g, '');
+        }
+    } else if (hasComma) {
+        normalized = raw.replace(',', '.');
+    }
+
+    return Number(normalized);
+};
 
 export default function ImportadorExtratos() {
     const { user } = useAuth();
@@ -68,19 +116,35 @@ export default function ImportadorExtratos() {
         Papa.parse<CsvRow>(arquivo, {
             header: true,
             skipEmptyLines: true,
+            transformHeader: (header) => header.replace(/^\uFEFF/, '').trim(),
             complete: async (results) => {
                 const rows = results.data;
                 const processedRows: ExtratoLancamento[] = [];
 
                 for (const row of rows) {
-                    if (!row.Data || !row.Valor || !row.Identificador) continue; // Pular se quebrou CSV
+                    const data =
+                        getCsvField(row, ['Data', 'Data da transação', 'Data transação', 'Data transacao']) ||
+                        getCsvFieldByIndex(row, 0);
+                    const valorRaw =
+                        getCsvField(row, ['Valor', 'Valor (R$)', 'Valor R$', 'Montante']) ||
+                        getCsvFieldByIndex(row, 1);
+                    const identificador =
+                        getCsvField(row, ['Identificador', 'ID', 'Id transacao', 'Id transação', 'Codigo', 'Código']) ||
+                        getCsvFieldByIndex(row, 2);
+                    const descricaoOriginal =
+                        getCsvField(row, ['Descrição', 'Descricao', 'Histórico', 'Historico', 'Detalhe', 'Narrativa']) ||
+                        getCsvFieldByIndex(row, 3);
 
-                    const valorFloat = parseFloat(row.Valor);
+                    if (!data || !valorRaw) continue; // Pular se quebrou CSV ou layout não suportado
+
+                    const valorFloat = parseValor(valorRaw);
+                    if (Number.isNaN(valorFloat)) continue;
+
                     const tipo = valorFloat >= 0 ? 'entrada' : 'saida';
-                    const descricaoOriginal = row['Descrição'] || '';
+                    const identificadorLinha = identificador || `${data}-${valorFloat}-${descricaoOriginal}`;
 
                     // 1. Verificar Duplicata no Histórico (Ja Importado)
-                    const jaFoiImportado = historicoLancamentos.some(l => l.identificadorExtrato === row.Identificador);
+                    const jaFoiImportado = historicoLancamentos.some(l => l.identificadorExtrato === identificadorLinha);
 
                     // 2. Machine Learning de Bolso (Auto-Fill)
                     let catSugerida = '';
@@ -104,10 +168,10 @@ export default function ImportadorExtratos() {
                     }
 
                     processedRows.push({
-                        id: row.Identificador + Math.random(),
-                        dataStr: row.Data,
+                        id: `${identificadorLinha}-${Math.random()}`,
+                        dataStr: data,
                         valor: Math.abs(valorFloat), // Guardar sempre modulo pq o Tipo define a cor
-                        identificador: row.Identificador,
+                        identificador: identificadorLinha,
                         descricaoOriginal: descricaoOriginal,
                         tipo: tipo,
                         status: 'pago', // Do Extrato sempre vem Pago
@@ -117,6 +181,11 @@ export default function ImportadorExtratos() {
                         sugestaoAplicada: teveSugestao,
                         valido: (Boolean(catSugerida) && Boolean(ccSugerida)) || jaFoiImportado
                     });
+                }
+
+                if (processedRows.length === 0) {
+                    const sampleHeaders = rows[0] ? Object.keys(rows[0]).filter(k => k !== '__parsed_extra').slice(0, 6).join(', ') : 'sem cabeçalhos detectados';
+                    toast.error(`Nenhuma linha válida foi encontrada no CSV. Cabeçalhos detectados: ${sampleHeaders}`);
                 }
 
                 setLinhasExtraidas(processedRows);
@@ -182,7 +251,7 @@ export default function ImportadorExtratos() {
                     createdAt: new Date(),
                     updatedAt: new Date(),
                     identificadorExtrato: linha.identificador,
-                    formaPagamento: 'null' // Não sabemos via CSV generico se foi debito credit etc. 
+                    formaPagamento: null // Não sabemos via CSV generico se foi debito credit etc. 
                 };
 
                 batch.set(novoDocRef, lancamentoFirestore);
